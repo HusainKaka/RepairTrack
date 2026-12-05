@@ -11,6 +11,7 @@ const envSchema = z.object({
   ACCESS_TOKEN_TTL_MINUTES: z.coerce.number().int().min(5).max(60).default(15),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
   WEB_ORIGIN: z.string().url().default("http://localhost:5173"),
+  ADDITIONAL_WEB_ORIGINS: z.string().default("").transform(value => value.split(",").map(origin => origin.trim()).filter(Boolean)).pipe(z.array(z.url())),
   PUBLIC_WEB_URL: z.string().url().default("http://localhost:5173"),
   TRUST_PROXY: z.coerce.number().int().min(0).max(2).default(0),
   SMTP_HOST: z.string().optional(),
@@ -60,3 +61,5 @@ if (parsed.data.NODE_ENV === "production") {
 }
 
 export const env = parsed.data;
+
+export const trustedWebOrigins = [...new Set([env.WEB_ORIGIN, ...env.ADDITIONAL_WEB_ORIGINS].map(value => new URL(value).origin))];

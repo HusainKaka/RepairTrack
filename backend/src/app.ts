@@ -3,7 +3,7 @@ import cors from "cors";
 import express from "express";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
-import { env } from "./config/env.js";
+import { env, trustedWebOrigins } from "./config/env.js";
 import { prisma } from "./lib/prisma.js";
 import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
 import { requestContext } from "./middleware/request-context.js";
@@ -27,7 +27,7 @@ export function createApp() {
   app.set("trust proxy", env.TRUST_PROXY);
   app.use(requestContext);
   app.use(helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } }, crossOriginResourcePolicy: { policy: "same-site" } }));
-  app.use(cors({ origin: env.WEB_ORIGIN, credentials: true, methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], allowedHeaders: ["authorization", "content-type", "x-request-id"] }));
+  app.use(cors({ origin: trustedWebOrigins, credentials: true, methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], allowedHeaders: ["authorization", "content-type", "x-request-id"] }));
   app.use("/api/v1/businesses/profile/logo", express.json({ limit: "3mb" }));
   app.use(express.json({ limit: "1mb", verify: (request, _response, buffer) => { (request as unknown as Express.Request).rawBody = Buffer.from(buffer); } }));
   app.use(express.urlencoded({ extended: false, limit: "100kb" }));
