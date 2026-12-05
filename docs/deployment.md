@@ -96,3 +96,9 @@ pnpm --filter=@repairtrack/backend prisma:validate
 ```
 
 After Vercel reports both projects as Ready, follow the manual checklist in [business upgrades](business-upgrades.md). Review function logs for failed provider calls, database connection pressure, 401/403 spikes, and 5xx responses. Configure provider credentials, alerting, retention, mail-domain authentication, and a restore drill before processing real customer data.
+
+### HTS transactional email
+
+For the Husaini Tech Solutions workspace with an HTS-domain business email, invoice and intake messages use `husain@husainitechsolutions.com` as the From address. The existing SMTP account must grant Send As access for that address. Reply-To defaults to the same mailbox and can be set through the server-side `HTS_REPLY_TO` variable.
+
+The invoice screen can retry preparation failures and explicit SMTP rejections. An interrupted SMTP attempt stays claimed until the operator reconciles it with the provider, because the server may have accepted the message before the connection dropped. The email action reports SMTP acceptance.

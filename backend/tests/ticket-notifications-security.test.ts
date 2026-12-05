@@ -112,3 +112,21 @@ describe("ticket notifications consent and privacy", () => {
     expect(sendWhatsAppTicketMessage).not.toHaveBeenCalled();
   });
 });
+
+it("uses the approved HTS letterhead, mailbox and private links for both intake emails", async () => {
+  const value = ticket();
+  value.business.name = "Husaini Tech Solutions";
+  value.business.email = "info@husainitechsolutions.com";
+  prisma.repair.findUnique.mockResolvedValue({ ...value, reference: "RT-2026-000001", status: "RECEIVED", notificationPreferenceOverride: null, device: { brand: "Brand", model: "Model", type: "LAPTOP" }, invoices: [] });
+  prisma.digitalTicket.findUnique.mockResolvedValue(value);
+  await notifyRepairCreated("ticket-id", "https://repair.example/track/repair/test");
+  await notifyDigitalTicketCreated("ticket-id", "https://repair.example/track/digital/test");
+  expect(sendMail).toHaveBeenCalledTimes(2);
+  for (const [message] of sendMail.mock.calls) {
+    expect(message.from).toBe("Husaini Tech Solutions <husain@husainitechsolutions.com>");
+    expect(message.html).toContain("cid:letterhead.png@repairtrack.hts");
+    expect(message.html).toContain("INNOVATE SOLVE EMPOWER");
+    expect(message.text).toContain("https://repair.example/track/");
+    expect(message.attachments).toHaveLength(5);
+  }
+});

@@ -1,3 +1,4 @@
+import { deliverInvoiceEmail } from "./invoice-email.js";
 import { InventoryTransactionType, InvoiceItemType, InvoiceStatus, KraEtimsStatus, PaymentMethod, PaymentStatus, RoleCode, type Prisma } from "../../generated/prisma/index.js";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
@@ -7,15 +8,13 @@ import { AppError, notFound } from "../../errors/app-error.js";
 import { writeAudit } from "../../lib/audit.js";
 import { decryptPublicToken } from "../../lib/crypto.js";
 import { nextDocumentNumber } from "../../lib/identifiers.js";
-import { mailProvider } from "../../lib/mail.js";
 import { renderInvoicePdf, renderReceiptPdf } from "../../lib/pdf.js";
 import { prisma } from "../../lib/prisma.js";
 import { customerView } from "../../lib/customer-view.js";
 import { authenticate } from "../../middleware/authenticate.js";
 import { authorize, requireBusiness } from "../../middleware/authorize.js";
 import { routeParam, validate } from "../../middleware/validate.js";
-import { emailLogoForBusiness, notifyInvoiceEvent } from "../notifications/notification.service.js";
-import { renderCustomerEmail } from "../notifications/email-templates.js";
+import { notifyInvoiceEvent } from "../notifications/notification.service.js";
 import { calculateInvoice, MAX_INVOICE_MONEY } from "./invoice-calculation.js";
 import { defaultLabourItem, digitalInvoiceItemAllowed, invoiceCanBeEdited, invoiceDeletionAction, invoiceDisplayView } from "./invoice-policy.js";
 import { getInvoiceForAccess, recalculateInvoice, reconcileInvoiceStock } from "./invoice.service.js";
@@ -271,13 +270,11 @@ router.get("/:id/pdf", authorize(RoleCode.BUSINESS_ADMIN, RoleCode.CUSTOMER), as
 router.post("/:id/email", authorize(RoleCode.BUSINESS_ADMIN), async (request, response) => {
   const businessId = requireBusiness(request);
   const invoice = await getInvoiceForAccess(prisma, routeParam(request.params.id), businessId);
-  if (!invoice?.customer.email) throw new AppError(422, "CUSTOMER_EMAIL_REQUIRED", "The customer does not have an email address.");
-  const pdf = await renderInvoicePdf(invoice, `${env.PUBLIC_WEB_URL}/invoices/${invoice.id}`);
-  const logo = await emailLogoForBusiness(invoice.businessId);
-  const rendered = renderCustomerEmail({ business: invoice.business, logoCid: logo.logoCid, customerName: invoice.customer.fullName, reference: invoice.number, title: "Invoice", statusLabel: invoice.status.replaceAll("_", " "), message: "Your invoice is attached to this email. Contact us if you have any questions.", details: [{ label: "Total", value: `${invoice.business.currency} ${Number(invoice.total).toFixed(2)}` }, { label: "Balance", value: `${invoice.business.currency} ${Number(invoice.balance).toFixed(2)}` }] });
-  const sent = await mailProvider.send({ to: invoice.customer.email, subject: `Invoice ${invoice.number} from ${invoice.business.name}`, ...rendered, attachments: [{ filename: `${invoice.number}.pdf`, content: pdf, contentType: "application/pdf" }, ...logo.attachments] });
-  await writeAudit(prisma, request, { businessId, userId: request.auth!.userId, userRole: request.auth!.role, action: "INVOICE_EMAILED", resourceType: "invoice", resourceId: invoice.id, metadata: { providerId: sent.providerId } });
-  response.status(202).json({ success: true, data: { providerId: sent.providerId } });
+  if (!invoice || invoice.customer.deletedAt || invoice.business.deletedAt || invoice.business.status !== "ACTIVE") throw notFound("Invoice");
+  if (!shareableStatuses.some(status => status === invoice.status)) throw new AppError(409, "INVOICE_NOT_ISSUED", "Issue the invoice before emailing it.");
+  const sent = await deliverInvoiceEmail(invoice);
+  if (!sent.alreadyAccepted) await writeAudit(prisma, request, { businessId, userId: request.auth!.userId, userRole: request.auth!.role, action: "INVOICE_EMAILED", resourceType: "invoice", resourceId: invoice.id, metadata: { providerId: sent.providerId } });
+  return response.status(202).json({ success: true, data: { providerId: sent.providerId } });
 });
 
 router.post("/:id/kra-submit", authorize(RoleCode.BUSINESS_ADMIN), async (request, response) => {

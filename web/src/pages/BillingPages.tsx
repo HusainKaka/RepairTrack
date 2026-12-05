@@ -586,7 +586,8 @@ export function InvoiceDetailPage() {
           {notice}
         </Alert>
       )}
-      {(issue.error || email.error || fileDownload.error) && <Alert severity="error" sx={{ mb: 3 }}>{apiMessage(issue.error ?? email.error ?? fileDownload.error)} No successful action has been confirmed. You can try again.</Alert>}
+      {email.error && <Alert severity="error" sx={{ mb: 3 }}>{apiMessage(email.error)}</Alert>}
+      {(issue.error || fileDownload.error) && <Alert severity="error" sx={{ mb: 3 }}>{apiMessage(issue.error ?? fileDownload.error)} No successful action has been confirmed. You can try again.</Alert>}
       {user?.role === "BUSINESS_ADMIN" && <InvoiceManagementPanel invoiceId={id} status={invoice.status} paymentStatus={invoice.paymentStatus} amountPaid={invoice.amountPaid} canEditInvoice={invoice.canEdit} kraEtimsStatus={invoice.kraStatus} kraEnabled={kraEnabled} manualDigital={Boolean(invoice.digitalTicketId || invoice.digitalTicket)} invoiceDiscount={invoice.invoiceLevelDiscount} dueAt={invoice.dueAt} terms={invoice.terms} notes={invoice.notes} items={invoice.items} refresh={refresh} />}
       <Grid container spacing={3}>
         <Grid size={{ xs: 12, lg: 8 }}>
@@ -690,9 +691,9 @@ export function InvoiceDetailPage() {
                   startIcon={<Email />}
                   sx={{ mt: 3 }}
                   onClick={() => email.mutate()}
-                  disabled={email.isPending}
+                  disabled={email.isPending || !["ISSUED", "PARTIALLY_PAID", "PAID"].includes(invoice.status)}
                 >
-                  Email invoice
+                  {email.isError ? "Retry invoice email" : "Email invoice"}
                 </Button>
               )}
             </CardContent>

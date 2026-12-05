@@ -1,0 +1,1 @@
+Brand glyph sources: Font Awesome Free Brands (Instagram, WhatsApp, LinkedIn), CC BY 4.0; Simple Icons (Fiverr), CC0. Original downloaded SVGs retain source metadata. PNG delivery copies use HTS navy with the original glyph geometry.

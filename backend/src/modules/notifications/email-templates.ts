@@ -1,3 +1,4 @@
+import { htsSocial } from "../../lib/hts-brand.js";
 import { googleReviewUrl } from "../../lib/google-review.js";
 
 const escapeHtml = (value: string | number | null | undefined): string => String(value ?? "")
@@ -6,6 +7,7 @@ const escapeHtml = (value: string | number | null | undefined): string => String
 interface CustomerEmailInput {
   business: { name: string; email: string; phone: string; address: string; city: string };
   logoCid?: string;
+  hts?: boolean;
   customerName: string;
   reference: string;
   title: string;
@@ -19,6 +21,7 @@ interface CustomerEmailInput {
 
 /** Logos are trusted inline attachments, never arbitrary remote fetch URLs. All content is escaped. */
 export function renderCustomerEmail(input: CustomerEmailInput): { html: string; text: string } {
+  if (input.hts) return renderHtsEmail(input);
   const logo = input.logoCid
     ? `<img src="cid:${escapeHtml(input.logoCid)}" width="150" alt="${escapeHtml(input.business.name)}" style="display:block;max-width:150px;max-height:120px;object-fit:contain">`
     : `<div style="font-size:22px;font-weight:800;color:#2563eb">${escapeHtml(input.business.name)}</div>`;
@@ -34,6 +37,7 @@ export function renderCustomerEmail(input: CustomerEmailInput): { html: string; 
 interface RepairEmailInput {
   business: CustomerEmailInput["business"];
   logoCid?: string;
+  hts?: boolean;
   customerName: string;
   reference: string;
   device: string;
@@ -47,5 +51,30 @@ interface RepairEmailInput {
 }
 
 export function renderRepairEmail(input: RepairEmailInput): { html: string; text: string } {
-  return renderCustomerEmail({ ...input, title: "Repair", details: [{ label: "Device", value: input.device }, { label: "Received", value: input.dateReceived.toLocaleDateString("en-KE") }, ...(input.amountDue === undefined ? [] : [{ label: "Amount due", value: `${input.currency} ${input.amountDue.toFixed(2)}` }])], actionUrl: input.trackingUrl, actionLabel: "Track / View Repair" });
+  return renderCustomerEmail({ ...input, title: input.hts ? "Repair received" : "Repair", details: [{ label: "Device", value: input.device }, { label: "Received", value: input.dateReceived.toLocaleDateString("en-KE") }, ...(input.amountDue === undefined ? [] : [{ label: "Amount due", value: `${input.currency} ${input.amountDue.toFixed(2)}` }])], actionUrl: input.trackingUrl, actionLabel: "Track / View Repair" });
+}
+
+export interface EmailLineGroup {
+  label: string;
+  lines: Array<{ description: string; pricing: string; total: string }>;
+  subtotal?: string;
+}
+
+export function renderHtsEmail(input: CustomerEmailInput, groups: EmailLineGroup[] = []) {
+  const e = escapeHtml;
+  const summaryRows = input.details.map(({label, value}) =>
+    `<tr><td style="padding:5px 8px 5px 0">${e(label)}</td><td align="right" style="padding:5px 0;font-weight:bold">${e(value)}</td></tr>`).join("");
+  const items = groups.map(group => `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:20px 0;background:#f8faff;border:1px solid #dbe5f3;border-radius:20px;box-shadow:0 5px 16px #12366914,inset 0 1px 3px #12366914"><tr><td class="box" style="padding:20px"><h2 style="font-size:20px;margin:0 0 12px">${e(group.label)}</h2><table width="100%" cellspacing="0" cellpadding="0" style="font-size:14px"><thead><tr><th scope="col" align="left">Description</th><th scope="col" align="right">Amount</th></tr></thead><tbody>${group.lines.map(line => `<tr><td style="padding:12px 6px 12px 0;border-top:1px solid #dbe5f3">${e(line.description)}<br><span style="font-size:12px;color:#475569">${e(line.pricing)}</span></td><td align="right" style="border-top:1px solid #dbe5f3">${e(line.total)}</td></tr>`).join("")}${group.subtotal ? `<tr><td style="padding-top:8px;border-top:1px solid #dbe5f3"><strong>${e(group.label)} subtotal</strong></td><td align="right" style="padding-top:8px;border-top:1px solid #dbe5f3"><strong>${e(group.subtotal)}</strong></td></tr>` : ""}</tbody></table></td></tr></table>`).join("");
+  const icons = htsSocial.map(([name, file, href]) => `<td style="padding-right:8px"><a href="${href}" style="display:block;padding:8px;background:#e8f1ff;border:1px solid #c8daf4;border-radius:50%"><img src="cid:${file}@repairtrack.hts" width="26" height="26" alt="${name}" style="display:block;border:0"></a></td>`).join("");
+  const action = input.actionUrl ? `<p style="margin:24px 0"><a href="${e(input.actionUrl)}" style="display:inline-block;padding:12px 20px;border-radius:24px;background:#003474;color:#fff;text-decoration:none;font-weight:bold">${e(input.actionLabel ?? "View ticket")}</a></p>` : "";
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>@media(max-width:480px){.content{padding:24px 18px!important}.box{padding:14px!important}}</style></head><body style="margin:0;background:#eef3fb;color:#0f172a;font:16px/1.6 Arial,Helvetica,sans-serif"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:20px 12px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#ffffff" style="max-width:680px;border:1px solid #d9e3f2;border-radius:24px;overflow:hidden;box-shadow:0 14px 36px #12366924"><tr><td><img src="cid:letterhead.png@repairtrack.hts" width="680" alt="Husaini Tech Solutions" style="display:block;width:100%;height:auto;border:0"></td></tr><tr><td class="content" style="padding:28px 32px"><div style="font-size:11px;letter-spacing:1.4px;font-weight:bold;color:#1d4ed8">HUSAINI TECH SOLUTIONS · REPAIRTRACK</div><h1 style="font-size:30px;line-height:1.2;margin:8px 0 12px">${e(input.title)}</h1><span style="display:inline-block;background:#e8f1ff;border:1px solid #bfdbfe;color:#1d4ed8;border-radius:24px;padding:4px 12px;font-size:12px;font-weight:bold">${e(input.statusLabel)}</span><p>Hello ${e(input.customerName)},</p><p style="color:#475569">${e(input.message)}</p><p><strong>${e(input.reference)}</strong></p>${items}<table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#eaf2ff" style="border:1px solid #bfdbfe;border-radius:20px;box-shadow:inset 0 2px 7px #12366922"><tr><td class="box" style="padding:18px 20px"><table width="100%" cellspacing="0" cellpadding="0" style="font-size:14px;color:#003474">${summaryRows}</table></td></tr></table>${action}<p style="font-size:13px;color:#475569">Questions? Reply to this email and quote ${e(input.reference)}.</p></td></tr><tr><td class="content" bgcolor="#f7f9fd" style="padding:22px 32px;font-size:12px;color:#475569;border-top:1px solid #dbe5f3"><strong>INNOVATE SOLVE EMPOWER</strong><table role="presentation" cellspacing="0" cellpadding="0" style="margin:14px 0"><tr>${icons}</tr></table>${e(input.business.address)}, ${e(input.business.city)}<br><a href="https://husainitechsolutions.com/">www.husainitechsolutions.com</a></td></tr></table></td></tr></table></body></html>`;
+  const text = [
+    input.title + " " + input.reference, input.statusLabel, "Hello " + input.customerName + ",", input.message,
+    ...groups.flatMap(group => [group.label, ...group.lines.map(line => `${line.description} | ${line.pricing} | ${line.total}`), ...(group.subtotal ? [`${group.label} subtotal: ${group.subtotal}`] : [])]),
+    ...input.details.map(detail => `${detail.label}: ${detail.value}`),
+    ...(input.actionUrl ? [`${input.actionLabel ?? "View ticket"}: ${input.actionUrl}`] : []),
+    "Questions? Reply to this email and quote " + input.reference + ".",
+    "INNOVATE SOLVE EMPOWER",
+  ].join("\n");
+  return { html, text };
 }

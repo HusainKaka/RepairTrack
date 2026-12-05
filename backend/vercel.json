@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
   "buildCommand": "node scripts/vercel-release.mjs",
+  "functions": { "api/**/*.ts": { "includeFiles": "assets/hts/**" } },
   "rewrites": [
     {
       "source": "/(.*)",

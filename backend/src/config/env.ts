@@ -18,6 +18,7 @@ const envSchema = z.object({
   SMTP_SECURE: z.string().transform((value) => value === "true").default(false),
   SMTP_USER: z.string().optional(),
   SMTP_PASSWORD: z.string().optional(),
+  HTS_REPLY_TO: z.email().optional(),
   SMTP_FROM: z.string().default("RepairTrack <no-reply@example.com>"),
   FCM_PROJECT_ID: z.string().optional(),
   FCM_CLIENT_EMAIL: z.string().optional(),

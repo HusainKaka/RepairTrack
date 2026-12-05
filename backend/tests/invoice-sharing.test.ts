@@ -4,9 +4,14 @@ import jwt from "jsonwebtoken";
 import request from "supertest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ session: { findFirst: vi.fn(), updateMany: vi.fn() }, invoice: { findFirst: vi.fn() }, repair: { findFirst: vi.fn() }, auditLog: { create: vi.fn() }, renderPdf: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: { findFirst: vi.fn(), updateMany: vi.fn() }, invoice: { findFirst: vi.fn() }, repair: { findFirst: vi.fn() }, auditLog: { create: vi.fn() }, setting: { findUnique: vi.fn() }, notification: { findUnique: vi.fn(), createMany: vi.fn(), updateMany: vi.fn(), update: vi.fn() }, sendMail: vi.fn(), renderPdf: vi.fn() }));
 vi.mock("../src/lib/prisma.js", () => ({ prisma: mocks }));
 vi.mock("../src/lib/pdf.js", () => ({ renderInvoicePdf: mocks.renderPdf, renderReceiptPdf: vi.fn() }));
+vi.mock("../src/lib/mail.js", () => ({
+  MailNotAccepted: class MailNotAccepted extends Error {},
+  mailProvider: { send: mocks.sendMail },
+}));
+import { MailNotAccepted } from "../src/lib/mail.js";
 import { encryptPublicToken } from "../src/lib/crypto.js";
 import { errorHandler } from "../src/middleware/error-handler.js";
 import { invoiceRouter } from "../src/modules/invoices/invoice.routes.js";
@@ -157,4 +162,67 @@ describe("invoice share creation throttling", () => {
     expect(mocks.invoice.findFirst).toHaveBeenCalledTimes(reads);
     expect(mocks.auditLog.create).toHaveBeenCalledTimes(audits);
   }, 15_000);
+});
+
+describe("branded invoice email", () => {
+  const url = `/invoices/${invoiceId}/email`;
+  const fixture = {
+    id: invoiceId, businessId, number: "INV-2026-000042", updatedAt: new Date("2026-12-05T08:00:00Z"),
+    issuedAt: new Date("2026-12-05T08:00:00Z"), status: "PARTIALLY_PAID", paymentStatus: "PARTIALLY_PAID",
+    subtotal: 5800, total: 5800, taxAmount: 0, discountAmount: 0, amountPaid: 2500, balance: 3300,
+    business: { name: "Husaini Tech Solutions", email: "info@husainitechsolutions.com", address: "Langata", city: "Nairobi", currency: "KES", timeZone: "Africa/Nairobi", status: "ACTIVE" },
+    customer: { fullName: "Maya <Example>", email: "maya@example.test" },
+    items: [
+      { itemType: "INVENTORY", description: "USB-C charging port", quantity: 1, unitPrice: 3150, lineTotal: 3150 },
+      { itemType: "LABOUR", description: "Port replacement and test", quantity: 1, unitPrice: 2650, lineTotal: 2650 },
+    ],
+  };
+  let status: string | undefined;
+  let providerId: string | undefined;
+  beforeEach(() => {
+    status = undefined;
+    providerId = undefined;
+    mocks.invoice.findFirst.mockResolvedValue(fixture);
+    mocks.notification.findUnique.mockImplementation(async () => status ? { status, providerId } : null);
+    mocks.notification.createMany.mockImplementation(async () => { status ??= "PENDING"; });
+    mocks.notification.updateMany.mockImplementation(async () => {
+      if (status !== "PENDING" && status !== "FAILED") return { count: 0 };
+      status = "IN_PROGRESS";
+      return { count: 1 };
+    });
+    mocks.notification.update.mockImplementation(async ({ data }) => { status = data.status; providerId = data.providerId; });
+    mocks.sendMail.mockResolvedValue({ providerId: "smtp-test-id" });
+  });
+  it("requires an admin and a tenant-scoped issued invoice", async () => {
+    await request(app).post(url).expect(401);
+    await request(app).post(url).set("authorization", `Bearer ${token("CUSTOMER")}`).expect(403);
+    mocks.invoice.findFirst.mockResolvedValueOnce(null);
+    await request(app).post(url).set("authorization", `Bearer ${token()}`).expect(404);
+    expect(mocks.invoice.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: invoiceId, businessId, deletedAt: null } }));
+    mocks.invoice.findFirst.mockResolvedValueOnce({ ...fixture, status: "DRAFT" });
+    await request(app).post(url).set("authorization", `Bearer ${token()}`).expect(409);
+    expect(mocks.sendMail).not.toHaveBeenCalled();
+  });
+  it("sends a matching PDF and totals once for concurrent attempts", async () => {
+    const authorization = `Bearer ${token()}`;
+    const responses = await Promise.all([request(app).post(url).set("authorization", authorization), request(app).post(url).set("authorization", authorization)]);
+    expect(responses.some(response => response.status === 202)).toBe(true);
+    await request(app).post(url).set("authorization", authorization).expect(202);
+    expect(mocks.sendMail).toHaveBeenCalledTimes(1);
+    const message = mocks.sendMail.mock.calls[0][0];
+    expect(message.from).toContain("<husain@husainitechsolutions.com>");
+    expect(message.html).toContain("Maya &lt;Example&gt;");
+    expect(message.html).toContain("cid:letterhead.png@repairtrack.hts");
+    expect(message.text).toContain("Outstanding balance: KSh 3,300.00");
+    expect(message.attachments).toHaveLength(6);
+    expect(message.attachments[0].content.subarray(0, 5).toString()).toBe("%PDF-");
+  });
+  it("allows retry after SMTP rejection but prevents retry after an uncertain attempt", async () => {
+    const authorization = `Bearer ${token()}`;
+    mocks.sendMail.mockRejectedValueOnce(new MailNotAccepted()).mockRejectedValueOnce(new Error("connection interrupted"));
+    await request(app).post(url).set("authorization", authorization).expect(503);
+    await request(app).post(url).set("authorization", authorization).expect(502);
+    await request(app).post(url).set("authorization", authorization).expect(409);
+    expect(mocks.sendMail).toHaveBeenCalledTimes(2);
+  });
 });
