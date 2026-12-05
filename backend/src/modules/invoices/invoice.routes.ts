@@ -1,3 +1,5 @@
+import { deliverReceiptEmail, getReceipt } from "./receipt-email.js";
+import { createReceiptShareToken, receiptShareUrl, verifyReceiptShareToken } from "./receipt-share.js";
 import { deliverInvoiceEmail } from "./invoice-email.js";
 import { InventoryTransactionType, InvoiceItemType, InvoiceStatus, KraEtimsStatus, PaymentMethod, PaymentStatus, RoleCode, type Prisma } from "../../generated/prisma/index.js";
 import { Router } from "express";
@@ -46,6 +48,18 @@ router.get("/shared/:token", (_request, response, next) => {
   const pdf = await renderInvoicePdf(invoice, invoiceShareUrl(routeParam(request.params.token)));
   response.setHeader("content-type", "application/pdf");
   response.setHeader("content-disposition", `attachment; filename="${invoice.number}.pdf"`);
+  response.send(pdf);
+});
+router.get("/receipts/shared/:token", publicShareLimiter, async (request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  response.setHeader("Referrer-Policy", "no-referrer");
+  response.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
+  const claims = verifyReceiptShareToken(routeParam(request.params.token));
+  const receipt = await getReceipt(claims.receiptId, claims.businessId);
+  if (!receipt) throw notFound("Receipt");
+  const pdf = await renderReceiptPdf(receipt, "A4");
+  response.setHeader("content-type", "application/pdf");
+  response.setHeader("content-disposition", `attachment; filename="${receipt.number}.pdf"`);
   response.send(pdf);
 });
 router.use(authenticate);
@@ -304,9 +318,24 @@ router.post("/:id/payments", authorize(RoleCode.BUSINESS_ADMIN), validate(z.obje
     return { payment, invoice: updatedInvoice, receipt };
   }, { isolationLevel: "Serializable" });
   await notifyInvoiceEvent(result.invoice.id, "PAYMENT_RECORDED", Number(result.payment.amount));
-  response.status(201).json({ success: true, data: result });
+  let receiptEmail: string;
+  try { receiptEmail = (await deliverReceiptEmail(result.receipt.id, businessId)).status; }
+  catch { receiptEmail = "RETRY_OR_REVIEW_REQUIRED"; }
+  response.status(201).json({ success: true, data: { ...result, receiptEmail } });
 });
 
+router.post("/receipts/:receiptId/email", authorize(RoleCode.BUSINESS_ADMIN), async (request, response) => {
+  const result = await deliverReceiptEmail(routeParam(request.params.receiptId), requireBusiness(request));
+  response.status(result.status === "ACCEPTED" ? 202 : 422).json({ success: result.status === "ACCEPTED", data: result, message: result.status === "NO_CUSTOMER_EMAIL" ? "Add the customer's email address before sending a receipt." : undefined });
+});
+router.post("/receipts/:receiptId/share-link", authorize(RoleCode.BUSINESS_ADMIN), shareCreationLimiter, async (request, response) => {
+  const businessId = requireBusiness(request);
+  const receipt = await getReceipt(routeParam(request.params.receiptId), businessId);
+  if (!receipt) throw notFound("Receipt");
+  const shared = createReceiptShareToken(receipt.id, businessId);
+  await writeAudit(prisma, request, { businessId, userId: request.auth!.userId, userRole: request.auth!.role, action: "RECEIPT_SHARE_LINK_CREATED", resourceType: "receipt", resourceId: receipt.id });
+  response.status(201).json({ success: true, data: { receiptUrl: receiptShareUrl(shared.token), expiresAt: shared.expiresAt } });
+});
 router.get("/receipts/:receiptId/pdf", authorize(RoleCode.BUSINESS_ADMIN, RoleCode.CUSTOMER), async (request, response) => {
   const businessId = requireBusiness(request);
   const receipt = await prisma.receipt.findFirst({ where: { id: routeParam(request.params.receiptId), businessId, ...(request.auth!.role === RoleCode.CUSTOMER ? { invoice: { customer: { userId: request.auth!.userId } } } : {}) }, include: { business: { include: { taxSettings: { select: { etimsEnabled: true } } } }, payment: true, issuedBy: { select: { fullName: true } }, invoice: { include: { customer: true, items: true, digitalTicket: { select: { reference: true, status: true } } } }, repair: true } });

@@ -1,3 +1,5 @@
+import { renderBrandedReceiptPdf } from "../modules/invoices/receipt-pdf.js";
+import { isHtsBusiness } from "./hts-brand.js";
 import PDFDocument from "pdfkit";
 import QRCode from "qrcode";
 import { documentFooter, getBusinessLogoBuffer } from "./business-logo.js";
@@ -55,6 +57,7 @@ export async function renderInvoicePdf(invoice: any, publicUrl: string): Promise
 }
 
 export async function renderReceiptPdf(receipt: any, paperWidth: "58mm" | "80mm" | "A4"): Promise<Buffer> {
+  if (paperWidth === "A4" && isHtsBusiness(receipt.business)) return renderBrandedReceiptPdf(receipt);
   const widths = { "58mm": 164, "80mm": 227, A4: 595 };
   const thermal = paperWidth !== "A4";
   const document = new PDFDocument({ size: thermal ? [widths[paperWidth], 620] : "A4", margin: thermal ? 12 : 48, info: { Title: `Receipt ${receipt.number}`, Author: "RepairTrack" } });

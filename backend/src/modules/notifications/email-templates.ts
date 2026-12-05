@@ -8,6 +8,7 @@ interface CustomerEmailInput {
   business: { name: string; email: string; phone: string; address: string; city: string };
   logoCid?: string;
   hts?: boolean;
+  hideSocials?: boolean;
   customerName: string;
   reference: string;
   title: string;
@@ -38,6 +39,7 @@ interface RepairEmailInput {
   business: CustomerEmailInput["business"];
   logoCid?: string;
   hts?: boolean;
+  hideSocials?: boolean;
   customerName: string;
   reference: string;
   device: string;
@@ -65,7 +67,7 @@ export function renderHtsEmail(input: CustomerEmailInput, groups: EmailLineGroup
   const summaryRows = input.details.map(({label, value}) =>
     `<tr><td style="padding:5px 8px 5px 0">${e(label)}</td><td align="right" style="padding:5px 0;font-weight:bold">${e(value)}</td></tr>`).join("");
   const items = groups.map(group => `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:20px 0;background:#f8faff;border:1px solid #dbe5f3;border-radius:20px;box-shadow:0 5px 16px #12366914,inset 0 1px 3px #12366914"><tr><td class="box" style="padding:20px"><h2 style="font-size:20px;margin:0 0 12px">${e(group.label)}</h2><table width="100%" cellspacing="0" cellpadding="0" style="font-size:14px"><thead><tr><th scope="col" align="left">Description</th><th scope="col" align="right">Amount</th></tr></thead><tbody>${group.lines.map(line => `<tr><td style="padding:12px 6px 12px 0;border-top:1px solid #dbe5f3">${e(line.description)}<br><span style="font-size:12px;color:#475569">${e(line.pricing)}</span></td><td align="right" style="border-top:1px solid #dbe5f3">${e(line.total)}</td></tr>`).join("")}${group.subtotal ? `<tr><td style="padding-top:8px;border-top:1px solid #dbe5f3"><strong>${e(group.label)} subtotal</strong></td><td align="right" style="padding-top:8px;border-top:1px solid #dbe5f3"><strong>${e(group.subtotal)}</strong></td></tr>` : ""}</tbody></table></td></tr></table>`).join("");
-  const icons = htsSocial.map(([name, file, href]) => `<td style="padding-right:8px"><a href="${href}" style="display:block;padding:8px;background:#e8f1ff;border:1px solid #c8daf4;border-radius:50%"><img src="cid:${file}@repairtrack.hts" width="26" height="26" alt="${name}" style="display:block;border:0"></a></td>`).join("");
+  const icons = input.hideSocials ? "" : htsSocial.map(([name, file, href]) => `<td style="padding-right:8px"><a href="${href}" style="display:block;padding:8px;background:#e8f1ff;border:1px solid #c8daf4;border-radius:50%"><img src="cid:${file}@repairtrack.hts" width="26" height="26" alt="${name}" style="display:block;border:0"></a></td>`).join("");
   const action = input.actionUrl ? `<p style="margin:24px 0"><a href="${e(input.actionUrl)}" style="display:inline-block;padding:12px 20px;border-radius:24px;background:#003474;color:#fff;text-decoration:none;font-weight:bold">${e(input.actionLabel ?? "View ticket")}</a></p>` : "";
   const reviewUrl = googleReviewUrl(input.reviewUrl);
   const review = reviewUrl ? `<p style="font-size:14px;color:#475569">You are welcome to share an honest review of your experience.</p><p><a href="${e(reviewUrl)}" rel="noopener noreferrer">Leave a Google review</a></p>` : "";

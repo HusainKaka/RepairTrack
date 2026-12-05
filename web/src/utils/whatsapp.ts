@@ -1,6 +1,7 @@
 export interface WhatsAppShareDetails {
   trackingUrl?: string;
   invoiceUrl?: string;
+  receiptUrl?: string;
   reviewUrl?: string | null;
 }
 
@@ -31,7 +32,7 @@ export function normalizeWhatsAppPhone(value: string): string | null {
   return /^[1-9]\d{9,14}$/.test(digits) ? digits : null;
 }
 
-function firstPartyLink(value: string, origin: string, kind: "tracking" | "invoice"): string | null {
+function firstPartyLink(value: string, origin: string, kind: "tracking" | "invoice" | "receipt"): string | null {
   if (value.length > 4096) return null;
   try {
     const url = new URL(value);
@@ -40,6 +41,7 @@ function firstPartyLink(value: string, origin: string, kind: "tracking" | "invoi
     if ((url.protocol !== "https:" && !localDevelopment) || url.origin !== expected.origin || url.username || url.password || url.search || url.hash) return null;
     const validPath = kind === "tracking"
       ? /^\/track\/(?:digital\/)?[A-Za-z0-9_-]{43}$/.test(url.pathname)
+      : kind === "receipt" ? /^\/api\/v1\/invoices\/receipts\/shared\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(url.pathname)
       : /^\/api\/v1\/invoices\/shared\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(url.pathname);
     return validPath ? url.href : null;
   } catch {
@@ -71,14 +73,17 @@ export function buildWhatsAppShare(input: WhatsAppShareInput, origin: string): W
   if (!reference) return { ok: false, reason: "A ticket or invoice reference is required." };
   const tracking = input.trackingUrl ? firstPartyLink(input.trackingUrl, origin, "tracking") : null;
   const invoice = input.invoiceUrl ? firstPartyLink(input.invoiceUrl, origin, "invoice") : null;
+  const receipt = input.receiptUrl ? firstPartyLink(input.receiptUrl, origin, "receipt") : null;
   const review = input.reviewUrl && isGoogleReviewLink(input.reviewUrl) ? input.reviewUrl : null;
   if (input.reviewUrl && !review) return { ok: false, reason: "Add a valid Google review link in Settings → Delivery." };
-  if ((input.trackingUrl && !tracking) || (input.invoiceUrl && !invoice)) return { ok: false, reason: "A valid RepairTrack sharing link is required. Reload the page and try again." };
-  if (!tracking && !invoice && !review) return { ok: false, reason: "The sharing link is not available yet." };
+  if ((input.trackingUrl && !tracking) || (input.invoiceUrl && !invoice) || (input.receiptUrl && !receipt)) return { ok: false, reason: "A valid RepairTrack sharing link is required. Reload the page and try again." };
+  if (!tracking && !invoice && !receipt && !review) return { ok: false, reason: "The sharing link is not available yet." };
 
   const greeting = plainLine(input.customerName, 120);
   const lines = [greeting ? `Hello ${greeting},` : "Hello,", "", "RepairTrack by Husaini Tech Solutions"];
-  if (invoice) {
+  if (receipt) {
+    lines.push(`Receipt: ${reference}`, `View/download your payment receipt PDF: ${receipt}`, "This private receipt link expires in 7 days. Please do not forward it.");
+  } else if (invoice) {
     lines.push(`Invoice: ${reference}`);
     const total = Number(input.invoiceTotal);
     if (input.invoiceTotal?.trim() && Number.isFinite(total) && total >= 0 && input.currency) lines.push(`Total: ${plainLine(input.currency, 12)} ${total.toFixed(2)}`);

@@ -1,3 +1,4 @@
+import { DigitalPricingPicker } from "../components/DigitalPricingPicker";
 import Add from "@mui/icons-material/Add";
 import ArrowBack from "@mui/icons-material/ArrowBack";
 import Download from "@mui/icons-material/Download";
@@ -328,6 +329,11 @@ export function InvoicesPage() {
           InputLabelProps={{ shrink: true }}
         />
         <Divider>Line items</Divider>
+        {digitalTicketId && <DigitalPricingPicker onSelect={charge => setLines(previous => {
+          const filled = { ...newLine(), ...charge };
+          if (previous.length === 1 && !previous[0].description.trim() && Number(previous[0].unitPrice) === 0) return [filled];
+          return previous.length < 100 ? [...previous, filled] : previous;
+        })} />}
         {lines.map((line, index) => (
           <Paper variant="outlined" sx={{ p: 2 }} key={line.key}>
             <Stack direction="row" alignItems="center" gap={1}>
@@ -503,16 +509,21 @@ export function InvoiceDetailPage() {
     const result = await api.post<ApiEnvelope<{ invoiceUrl: string; expiresAt: string; trackingUrl?: string }>>(`/invoices/${id}/share-link`);
     return { invoiceUrl: result.data.data.invoiceUrl, trackingUrl: result.data.data.trackingUrl };
   };
+  const receiptEmail = useMutation({
+    mutationFn: (receiptId: string) => api.post(`/invoices/receipts/${receiptId}/email`),
+    onSuccess: () => setNotice("The receipt was accepted for email delivery."),
+  });
   const payment = useMutation({
     mutationFn: () =>
-      api.post(`/invoices/${id}/payments`, {
+      api.post<ApiEnvelope<{ receiptEmail: string }>>(`/invoices/${id}/payments`, {
         amount: Number(amount),
         method,
         customMethod: method === "OTHER" ? customMethod : undefined,
         transactionReference: reference || undefined,
         paperWidth,
       }),
-    onSuccess: async () => {
+    onSuccess: async (response) => {
+      setNotice(response.data.data.receiptEmail === "ACCEPTED" ? "Payment saved. Receipt accepted for email delivery." : response.data.data.receiptEmail === "NO_CUSTOMER_EMAIL" ? "Payment saved. Add the customer email address to email the receipt." : "Payment saved. Receipt email needs a retry or provider review. Use Email receipt below.");
       setPayOpen(false);
       setAmount("");
       await refresh();
@@ -586,6 +597,7 @@ export function InvoiceDetailPage() {
           {notice}
         </Alert>
       )}
+      {receiptEmail.error && <Alert severity="error">{apiMessage(receiptEmail.error)}</Alert>}
       {email.error && <Alert severity="error" sx={{ mb: 3 }}>{apiMessage(email.error)}</Alert>}
       {(issue.error || fileDownload.error) && <Alert severity="error" sx={{ mb: 3 }}>{apiMessage(issue.error ?? fileDownload.error)} No successful action has been confirmed. You can try again.</Alert>}
       {user?.role === "BUSINESS_ADMIN" && <InvoiceManagementPanel invoiceId={id} status={invoice.status} paymentStatus={invoice.paymentStatus} amountPaid={invoice.amountPaid} canEditInvoice={invoice.canEdit} kraEtimsStatus={invoice.kraStatus} kraEnabled={kraEnabled} manualDigital={Boolean(invoice.digitalTicketId || invoice.digitalTicket)} invoiceDiscount={invoice.invoiceLevelDiscount} dueAt={invoice.dueAt} terms={invoice.terms} notes={invoice.notes} items={invoice.items} refresh={refresh} />}
@@ -726,6 +738,7 @@ export function InvoiceDetailPage() {
                 </Typography>
               )}
               {invoice.receipts.map((receipt) => (
+                <Stack key={receipt.id} spacing={1} sx={{ mt: 2 }}>
                 <Button
                   key={receipt.id}
                   size="small"
@@ -735,6 +748,16 @@ export function InvoiceDetailPage() {
                 >
                   {receipt.number} receipt
                 </Button>
+                {user?.role === "BUSINESS_ADMIN" && <>
+                  <Button size="small" disabled={receiptEmail.isPending} onClick={() => receiptEmail.mutate(receipt.id)}>Email receipt</Button>
+                  <WhatsAppShareButton label="Send receipt on WhatsApp" customerName={invoice.customer.fullName}
+                    phone={invoice.customer.phone} whatsappPhone={invoice.customer.whatsappPhone} reference={receipt.number}
+                    prepareShare={async () => {
+                      const result = await api.post<ApiEnvelope<{ receiptUrl: string }>>(`/invoices/receipts/${receipt.id}/share-link`);
+                      return { receiptUrl: result.data.data.receiptUrl.replace(new URL(result.data.data.receiptUrl).origin, window.location.origin) };
+                    }} />
+                </>}
+                </Stack>
               ))}
             </CardContent>
           </Card>

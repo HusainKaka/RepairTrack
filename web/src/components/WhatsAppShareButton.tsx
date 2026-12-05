@@ -1,3 +1,4 @@
+import { customerShareOrigin, customerShareUrl } from "../utils/customer-share-url";
 import WhatsApp from "@mui/icons-material/WhatsApp";
 import { Button, Stack, Tooltip, Typography } from "@mui/material";
 import { useState } from "react";
@@ -13,11 +14,17 @@ interface Props extends WhatsAppShareInput {
 export function WhatsAppShareButton({ label = "Send to WhatsApp", disabled = false, prepareShare, ...input }: Props) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const result = buildWhatsAppShare(input, window.location.origin);
+  const normalizeLinks = (details: WhatsAppShareDetails) => ({
+    ...details,
+    trackingUrl: customerShareUrl(details.trackingUrl, window.location.origin),
+    invoiceUrl: customerShareUrl(details.invoiceUrl, window.location.origin),
+    receiptUrl: customerShareUrl(details.receiptUrl, window.location.origin),
+  });
+  const result = buildWhatsAppShare({ ...input, ...normalizeLinks(input) }, customerShareOrigin(window.location.origin));
   const validRecipient = Boolean(normalizeWhatsAppPhone(input.whatsappPhone?.trim() || input.phone?.trim() || ""));
   const canPrepare = Boolean(prepareShare && validRecipient && input.reference.trim());
   const unavailable = !result.ok && !canPrepare;
-  const hint = error || (unavailable && !result.ok ? result.reason : `Opens a draft. Review the recipient and message, then press Send in WhatsApp.${prepareShare ? " Private invoice links expire in 7 days." : ""}`);
+  const hint = error || (unavailable && !result.ok ? result.reason : `Opens a draft. Review the recipient and message, then press Send in WhatsApp.${prepareShare ? " Private document links expire in 7 days." : ""}`);
 
   async function prepareAndOpen() {
     if (!prepareShare || pending) return;
@@ -35,10 +42,10 @@ export function WhatsAppShareButton({ label = "Send to WhatsApp", disabled = fal
       policy.content = "no-referrer";
       popup.document.head.appendChild(policy);
       popup.document.title = "Preparing WhatsApp draft";
-      popup.document.body.textContent = "Preparing your private invoice link…";
+      popup.document.body.textContent = "Preparing your private document link…";
       setPending(true);
       const details = await prepareShare();
-      const prepared = buildWhatsAppShare({ ...input, ...details }, window.location.origin);
+      const prepared = buildWhatsAppShare({ ...input, ...normalizeLinks({ ...input, ...details }) }, customerShareOrigin(window.location.origin));
       if (!prepared.ok) throw new Error("Invalid sharing link");
       if (!popup.closed) popup.location.replace(prepared.href);
     } catch {

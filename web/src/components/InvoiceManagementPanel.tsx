@@ -1,3 +1,4 @@
+import { DigitalPricingPicker } from "./DigitalPricingPicker";
 import Add from "@mui/icons-material/Add";
 import DeleteOutline from "@mui/icons-material/DeleteOutline";
 import EditOutlined from "@mui/icons-material/EditOutlined";
@@ -368,6 +369,7 @@ export function InvoiceManagementPanel({
           submitLabel={editing ? "Save line" : "Add line"}
           submitDisabled={!completeLine || !linePreview.valid || !reasonValid || (linePreview.valid && linePreview.total < Number(amountPaid))}
         >
+          {manualDigital && !editing && <DigitalPricingPicker onSelect={charge => setLine(previous => ({ ...previous, ...charge, itemType: "SERVICE" }))} />}
           <TextField
             select
             label="Item type"
