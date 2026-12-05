@@ -101,7 +101,7 @@ async function deliverRepairEvent(repair: RepairContext, event: RepairNotificati
       const notification = await createNotificationOnce({ businessId: repair.businessId, userId: repair.customer.userId, repairId: repair.id, deduplicationKey: `${repair.id}:email:${template}`, channel: NotificationChannel.EMAIL, category: event === "COMPLETED" || event === "CANCELLED" ? NotificationCategory.REPAIR_COMPLETED : NotificationCategory.SYSTEM, template, recipient: repair.customer.email, subject: copy.subject, body: copy.body });
       if (!notification) return;
       try {
-        const hts = event === "RECEIVED" && isHtsBusiness(repair.business);
+        const hts = isHtsBusiness(repair.business);
         const logo = hts ? { logoCid: undefined, attachments: await htsAttachments() } : await emailLogoForBusiness(repair.businessId);
         const reviewUrl = event === "COMPLETED" ? await getGoogleReviewUrl(repair.businessId) : null;
         const rendered = renderRepairEmail({ hts, business: repair.business, logoCid: logo.logoCid, customerName: repair.customer.fullName, reference: repair.reference, device, dateReceived: repair.createdAt, trackingUrl, statusLabel: copy.status, message: copy.body, amountDue: amountDue || undefined, currency: repair.business.currency, reviewUrl });
@@ -206,9 +206,9 @@ async function deliverDigitalEvent(ticket: DigitalContext, suppliedTrackingUrl?:
       const notification = await createNotificationOnce({ businessId: ticket.businessId, userId: ticket.customer.userId, digitalTicketId: ticket.id, deduplicationKey: `${ticket.id}:email:${template}`, channel: NotificationChannel.EMAIL, category: NotificationCategory.SYSTEM, template, recipient: ticket.customer.email, subject, body });
       if (!notification) return;
       try {
-        const hts = ticket.status === "INTAKE" && isHtsBusiness(ticket.business);
+        const hts = isHtsBusiness(ticket.business);
         const logo = hts ? { logoCid: undefined, attachments: await htsAttachments() } : await emailLogoForBusiness(ticket.businessId);
-        const rendered = renderCustomerEmail({ hts, business: ticket.business, logoCid: logo.logoCid, customerName: ticket.customer.fullName, reference: ticket.reference, title: hts ? "Digital service received" : service, statusLabel: hts ? "Received" : status, message: body, details: [{ label: "Project", value: ticket.title }, { label: "Received", value: ticket.createdAt.toLocaleDateString("en-KE") }], actionUrl: trackingUrl, actionLabel: "Track digital ticket" });
+        const rendered = renderCustomerEmail({ hts, business: ticket.business, logoCid: logo.logoCid, customerName: ticket.customer.fullName, reference: ticket.reference, title: hts ? (ticket.status === "INTAKE" ? "Digital service received" : "Digital service update") : service, statusLabel: hts && ticket.status === "INTAKE" ? "Received" : status, message: body, details: [{ label: "Project", value: ticket.title }, { label: "Received", value: ticket.createdAt.toLocaleDateString("en-KE") }], actionUrl: trackingUrl, actionLabel: "Track digital ticket" });
         const sent = await mailProvider.send({ ...(hts ? htsMailbox : {}), to: ticket.customer.email, subject, ...rendered, attachments: logo.attachments });
         await prisma.notification.update({ where: { id: notification.id }, data: { status: NotificationStatus.SENT, sentAt: new Date(), providerId: sent.providerId } });
       } catch {
@@ -264,7 +264,8 @@ export async function notifyInvoiceEvent(invoiceId: string, event: "ISSUED" | "P
   const body = issued ? `Invoice ${invoice.number} has been issued. Total: ${invoice.business.currency} ${Number(invoice.total).toFixed(2)}.` : `Payment of ${invoice.business.currency} ${Number(paymentAmount ?? 0).toFixed(2)} was recorded for invoice ${invoice.number}. Balance: ${invoice.business.currency} ${Number(invoice.balance).toFixed(2)}.`;
   if (invoice.customer.user) await createInternalNotification({ businessId: invoice.businessId, userId: invoice.customer.user.id, category: NotificationCategory.PAYMENT, template: issued ? "invoice.issued" : "payment.recorded", subject, body, metadata: { invoiceNumber: invoice.number } });
   if (invoice.customer.email) {
-    if (issued && isHtsBusiness(invoice.business)) {
+    const hts = isHtsBusiness(invoice.business);
+    if (issued && hts) {
       try {
         const stored = await getInvoiceForAccess(prisma, invoice.id, invoice.businessId);
         if (stored && stored.status === "ISSUED") await deliverInvoiceEmail(stored);
@@ -279,9 +280,9 @@ export async function notifyInvoiceEvent(invoiceId: string, event: "ISSUED" | "P
     const notification = await createNotificationOnce({ businessId: invoice.businessId, userId: invoice.customer.userId, deduplicationKey: `${invoice.id}:email:${template}`, channel: NotificationChannel.EMAIL, category: NotificationCategory.PAYMENT, template, recipient: invoice.customer.email, subject, body });
     if (!notification) return;
     try {
-      const logo = await emailLogoForBusiness(invoice.businessId);
-      const rendered = renderCustomerEmail({ business: invoice.business, logoCid: logo.logoCid, customerName: invoice.customer.fullName, reference: invoice.number, title: "Invoice", statusLabel: issued ? "INVOICE ISSUED" : "PAYMENT RECORDED", message: body, details: [{ label: "Total", value: `${invoice.business.currency} ${Number(invoice.total).toFixed(2)}` }, { label: "Balance", value: `${invoice.business.currency} ${Number(invoice.balance).toFixed(2)}` }] });
-      const sent = await mailProvider.send({ to: invoice.customer.email, subject, ...rendered, attachments: logo.attachments });
+      const logo = hts ? { logoCid: undefined, attachments: await htsAttachments() } : await emailLogoForBusiness(invoice.businessId);
+      const rendered = renderCustomerEmail({ hts, business: invoice.business, logoCid: logo.logoCid, customerName: invoice.customer.fullName, reference: invoice.number, title: "Invoice", statusLabel: issued ? "INVOICE ISSUED" : "PAYMENT RECORDED", message: body, details: [{ label: "Total", value: `${invoice.business.currency} ${Number(invoice.total).toFixed(2)}` }, { label: "Balance", value: `${invoice.business.currency} ${Number(invoice.balance).toFixed(2)}` }] });
+      const sent = await mailProvider.send({ ...(hts ? htsMailbox : {}), to: invoice.customer.email, subject, ...rendered, attachments: logo.attachments });
       await prisma.notification.update({ where: { id: notification.id }, data: { status: NotificationStatus.SENT, sentAt: new Date(), providerId: sent.providerId } });
     } catch {
       await prisma.notification.update({ where: { id: notification.id }, data: { status: env.SMTP_HOST ? NotificationStatus.FAILED : NotificationStatus.PENDING, failureReason: "Email delivery is unavailable; check provider configuration" } });

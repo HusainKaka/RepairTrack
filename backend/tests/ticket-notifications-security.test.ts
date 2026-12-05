@@ -6,7 +6,7 @@ vi.mock("../src/lib/prisma.js", () => ({ prisma }));
 vi.mock("../src/modules/notifications/whatsapp-provider.js", () => ({ sendWhatsAppTicketMessage }));
 vi.mock("../src/lib/mail.js", () => ({ mailProvider: { send: sendMail } }));
 import { Prisma } from "../src/generated/prisma/index.js";
-import { notifyDigitalTicketCreated, notifyInvoiceEvent, notifyRepairCreated, notifyRepairStatus, retryWhatsAppNotification } from "../src/modules/notifications/notification.service.js";
+import { notifyDigitalTicketCreated, notifyDigitalTicketStatus, notifyInvoiceEvent, notifyRepairCreated, notifyRepairStatus, retryWhatsAppNotification } from "../src/modules/notifications/notification.service.js";
 
 const ticket = () => ({ id: "ticket-id", businessId: "business-id", kind: "WEBSITE", reference: "WEB-2026-000001", title: "Business website", requirements: "PRIVATE REQUIREMENTS", internalNotes: "PRIVATE NOTES", status: "INTAKE", createdAt: new Date(), deletedAt: null, publicTrackingTokenEncrypted: null, business: { name: "Brand", status: "ACTIVE", deletedAt: null as Date | null, email: "brand@example.test", phone: "+254722110000", address: "Nairobi", city: "Nairobi" }, customer: { fullName: "Customer", deletedAt: null as Date | null, userId: null, user: null, email: "customer@example.test", phone: "+254722110001", whatsappPhone: null, preferredCommunication: "EMAIL", whatsappOptIn: true } });
 beforeEach(() => { vi.clearAllMocks(); prisma.notification.findFirst.mockResolvedValue(null); prisma.notification.create.mockResolvedValue({ id: "notification-id" }); prisma.notification.update.mockResolvedValue({}); prisma.setting.findUnique.mockResolvedValue(null); sendWhatsAppTicketMessage.mockResolvedValue({ configured: true, providerId: "wamid.test-ack" }); sendMail.mockResolvedValue({ providerId: "mail-ack" }); });
@@ -129,4 +129,29 @@ it("uses the approved HTS letterhead, mailbox and private links for both intake 
     expect(message.text).toContain("https://repair.example/track/");
     expect(message.attachments).toHaveLength(5);
   }
+});
+
+it("brands HTS repair completion, digital status and payment updates", async () => {
+  const value = ticket();
+  value.business.name = "Husaini Tech Solutions";
+  value.business.email = "info@husainitechsolutions.com";
+  const review = "https://g.page/r/Cbadgp9VKwYjEBI/review";
+  prisma.user.findMany.mockResolvedValue([]);
+  prisma.setting.findUnique.mockImplementation(async ({ where }) => where.scope_key.key === "reviews.google" ? { businessId: value.businessId, value: { googleReviewUrl: review } } : null);
+  prisma.repair.findUnique.mockResolvedValue({ ...value, reference: "RT-2026-000001", status: "COMPLETED", notificationPreferenceOverride: null, device: { brand: "Brand", model: "Model", type: "LAPTOP" }, invoices: [] });
+  prisma.digitalTicket.findUnique.mockResolvedValue({ ...value, status: "IN_PROGRESS" });
+  prisma.invoice.findUnique.mockResolvedValue({ id: "invoice-id", businessId: value.businessId, customer: value.customer, business: { ...value.business, currency: "KES" }, number: "INV-2026-000001", total: 2500, balance: 1000, amountPaid: 1500 });
+  await notifyRepairStatus("ticket-id");
+  await notifyDigitalTicketStatus("ticket-id");
+  await notifyInvoiceEvent("invoice-id", "PAYMENT_RECORDED", 1500);
+  expect(sendMail).toHaveBeenCalledTimes(3);
+  for (const [message] of sendMail.mock.calls) {
+    expect(message.from).toBe("Husaini Tech Solutions <husain@husainitechsolutions.com>");
+    expect(message.html).toContain("cid:letterhead.png@repairtrack.hts");
+    expect(message.html).toContain("INNOVATE SOLVE EMPOWER");
+  }
+  expect(sendMail.mock.calls[0][0].text).toContain(review);
+  expect(sendMail.mock.calls[0][0].html).toContain(review);
+  expect(sendMail.mock.calls[1][0].html).toContain("Digital service update");
+  expect(sendMail.mock.calls[2][0].text).toContain("Balance: KES 1000.00");
 });
